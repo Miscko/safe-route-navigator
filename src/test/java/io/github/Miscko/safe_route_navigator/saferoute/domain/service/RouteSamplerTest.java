@@ -4,6 +4,7 @@ import io.github.Miscko.safe_route_navigator.saferoute.domain.model.GeoPoint;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.TrackPoint;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,10 +40,8 @@ class RouteSamplerTest {
         assertEquals(4, result.size());
         assertEquals(start, result.getFirst());
         assertEquals(end, result.getLast());
-        assertEquals(10.0 / 3.0, result.get(1).geoPoint().latitude(), 1e-12);
-        assertEquals(20.0 / 3.0, result.get(1).geoPoint().longitude(), 1e-12);
-        assertEquals(20_000.0, result.get(1).distanceMeters());
-        assertEquals(400.0, result.get(1).elapsedTimeSeconds());
+        assertEquals(25_000.0, result.get(1).distanceMeters());
+        assertEquals(500.0, result.get(1).elapsedTimeSeconds());
         assertEveryIntervalWithinLimits(result);
     }
 
@@ -60,6 +59,35 @@ class RouteSamplerTest {
     }
 
     @Test
+    void samplesDenseGeometryWithoutReturningEveryVertex() {
+        List<TrackPoint> geometry = new ArrayList<>(10_001);
+        for (int i = 0; i <= 10_000; i++) {
+            geometry.add(trackPoint(i * 0.00005, 0.0, i * 30.0, i * 20.0));
+        }
+
+        List<TrackPoint> controls = sampler.sample(geometry);
+
+        assertEquals(geometry.getFirst(), controls.getFirst());
+        assertEquals(geometry.getLast(), controls.getLast());
+        assertTrue(controls.size() < geometry.size() / 10);
+        assertEveryIntervalWithinLimits(controls);
+    }
+
+    @Test
+    void samplesSlowSegmentsByTimeBeforeDistance() {
+        List<TrackPoint> controls = sampler.sample(List.of(
+                trackPoint(0.0, 0.0, 0.0, 0.0),
+                trackPoint(1.0, 2.0, 10_000.0, 4_000.0)));
+
+        assertEquals(4, controls.size());
+        assertEquals(4_500.0, controls.get(1).distanceMeters());
+        assertEquals(1_800.0, controls.get(1).elapsedTimeSeconds());
+        assertEquals(9_000.0, controls.get(2).distanceMeters());
+        assertEquals(3_600.0, controls.get(2).elapsedTimeSeconds());
+        assertEveryIntervalWithinLimits(controls);
+    }
+
+    @Test
     void doesNotAddPointsWhenBothIntervalsAreExactlyAtTheirLimits() {
         TrackPoint start = trackPoint(10.0, 20.0, 0.0, 0.0);
         TrackPoint end = trackPoint(10.1, 20.1, 25_000.0, 1_800.0);
@@ -68,14 +96,14 @@ class RouteSamplerTest {
     }
 
     @Test
-    void retainsIntermediateRouteVerticesAndEndpoints() {
+    void doesNotAddIntermediateVerticesBeforeEitherLimitIsReached() {
         TrackPoint start = trackPoint(0.0, 0.0, 0.0, 0.0);
         TrackPoint bend = trackPoint(1.0, 1.0, 10_000.0, 600.0);
         TrackPoint end = trackPoint(2.0, 0.0, 20_000.0, 1_200.0);
 
         List<TrackPoint> result = sampler.sample(List.of(start, bend, end));
 
-        assertEquals(List.of(start, bend, end), result);
+        assertEquals(List.of(start, end), result);
     }
 
     @Test
@@ -112,10 +140,11 @@ class RouteSamplerTest {
     }
 
     @Test
-    void rejectsDifferentCoordinatesWithNoDistanceOrTimeProgress() {
-        assertThrows(IllegalArgumentException.class, () -> sampler.sample(List.of(
-                trackPoint(0.0, 0.0, 0.0, 0.0),
-                trackPoint(1.0, 1.0, 0.0, 0.0))));
+    void acceptsGeometryMovementWithoutAccumulatedMetricProgress() {
+        TrackPoint start = trackPoint(0.0, 0.0, 0.0, 0.0);
+        TrackPoint end = trackPoint(1.0, 1.0, 0.0, 0.0);
+
+        assertEquals(List.of(start, end), sampler.sample(List.of(start, end)));
     }
 
     private TrackPoint trackPoint(double latitude, double longitude,
