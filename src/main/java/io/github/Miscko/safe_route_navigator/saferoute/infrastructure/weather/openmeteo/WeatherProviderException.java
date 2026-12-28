@@ -1,8 +1,8 @@
 package io.github.Miscko.safe_route_navigator.saferoute.infrastructure.weather.openmeteo;
 
-/** Явна помилка отримання, десеріалізації або мапінгу прогнозу погоди. */
-public class WeatherProviderException extends RuntimeException {
-
+/** Спеціалізація application-помилки для Open-Meteo. */
+public class WeatherProviderException
+        extends io.github.Miscko.safe_route_navigator.saferoute.application.exception.WeatherProviderException {
     public WeatherProviderException(String message) {
         super(message);
     }

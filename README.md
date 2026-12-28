@@ -24,3 +24,30 @@ Run the optional live smoke test manually:
 ```
 
 Regular automated tests use mocked HTTP responses and do not access the internet.
+
+## Route forecast orchestration
+
+`RouteForecastService` is an application-layer use case. It requests a complete
+route through the `RouteProvider` port, uses that route's existing control points,
+calculates arrival instants from elapsed seconds, requests weather through the
+`WeatherProvider` port, and delegates scoring to the domain `RiskScoringEngine`.
+The original route, including its full geometry, is retained in the result.
+Individual weather-provider failures mark only the affected point `UNKNOWN`;
+segment risks are approximations derived from the assessments at their adjacent
+control points.
+
+Weather requests run on a Spring-managed Java 21 virtual-thread executor. The
+default per-application concurrency limit is four (`route.forecast.weather-concurrency`),
+and the maximum control points accepted per route is 100
+(`route.forecast.max-control-points`). Both settings can be overridden through
+Spring configuration. Results are returned in route order regardless of request
+completion order.
+
+Run the optional live end-to-end route/weather smoke test manually:
+
+```powershell
+.\mvnw.cmd "-Dtest=RouteForecastSmokeTest" "-Droute.forecast.smoke=true" test
+```
+
+The smoke test calls the configured OpenRouteService and Open-Meteo adapters;
+regular automated tests use mocks and do not access the internet.
