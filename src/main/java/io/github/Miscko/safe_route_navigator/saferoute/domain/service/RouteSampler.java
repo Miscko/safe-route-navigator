@@ -7,8 +7,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Ділить маршрут на точки так, щоб між сусідніми точками не було більш як
- * 25 км або 30 хвилин.
+ * Вибирає контрольні точки на основі накопичених відстані та часу.
+ *
+ * <p>Проміжні вершини геометрії використовуються для інтерполяції, але не
+ * копіюються до результату, якщо межа відстані чи часу ще не досягнута.</p>
  */
 public final class RouteSampler {
 
@@ -16,111 +18,136 @@ public final class RouteSampler {
     private static final double MAX_TIME_SECONDS = 30 * 60.0;
 
     /**
-     * Повертає контрольні точки маршруту, додаючи лінійно інтерпольовані точки
-     * між вхідними точками за відстанню та часом.
+     * Повертає початок, кінець та інтерпольовані точки, де досягається межа
+     * 25 км або 30 хвилин. Межа, яка досягається першою, визначає наступну
+     * контрольну точку.
      *
-     * <p>Порожній маршрут повертається порожнім. Точні повтори точок
-     * (однакові координати, відстань і час) згортаються. Накопичені відстань і
-     * час мають бути монотонними.</p>
-     *
-     * @param route точки маршруту в порядку проходження
-     * @return незмінний список контрольних точок з початковою та кінцевою точками
-     * @throws IllegalArgumentException якщо маршрут або його послідовність некоректні
+     * @param route геометричні точки маршруту з монотонними накопиченими метриками
+     * @return незмінний список контрольних точок
+     * @throws IllegalArgumentException якщо маршрут або його метрики некоректні
      */
     public List<TrackPoint> sample(List<TrackPoint> route) {
-        if (route == null) {
-            throw new IllegalArgumentException("Маршрут не може бути null");
-        }
-        if (route.isEmpty()) {
+        List<TrackPoint> points = validate(route);
+        if (points.isEmpty()) {
             return List.of();
         }
-
-        List<TrackPoint> points = normalizeAndValidate(route);
         if (points.size() == 1) {
             return List.of(points.getFirst());
         }
 
-        long resultSize = 1;
-        for (int i = 1; i < points.size(); i++) {
-            resultSize += subdivisionCount(points.get(i - 1), points.get(i));
-            if (resultSize > Integer.MAX_VALUE) {
-                throw new IllegalArgumentException("Маршрут потребує надто багато контрольних точок");
-            }
-        }
+        ensureSampleCountIsRepresentable(points);
 
-        List<TrackPoint> samples = new ArrayList<>((int) resultSize);
-        samples.add(points.getFirst());
+        List<TrackPoint> samples = new ArrayList<>();
+        TrackPoint lastSample = points.getFirst();
+        samples.add(lastSample);
 
         for (int i = 1; i < points.size(); i++) {
             TrackPoint start = points.get(i - 1);
             TrackPoint end = points.get(i);
-            int subdivisions = subdivisionCount(start, end);
+            double distanceDelta = end.distanceMeters() - start.distanceMeters();
+            double timeDelta = end.elapsedTimeSeconds() - start.elapsedTimeSeconds();
+            double cursor = 0.0;
 
-            for (int part = 1; part < subdivisions; part++) {
-                samples.add(interpolate(start, end, part / (double) subdivisions));
+            while (true) {
+                double distanceFraction = distanceDelta == 0.0
+                        ? Double.POSITIVE_INFINITY
+                        : (lastSample.distanceMeters() + MAX_DISTANCE_METERS
+                        - start.distanceMeters()) / distanceDelta;
+                double timeFraction = timeDelta == 0.0
+                        ? Double.POSITIVE_INFINITY
+                        : (lastSample.elapsedTimeSeconds() + MAX_TIME_SECONDS
+                        - start.elapsedTimeSeconds()) / timeDelta;
+                double fraction = Math.min(distanceFraction, timeFraction);
+
+                if (!Double.isFinite(fraction)
+                        || fraction > 1.0
+                        || fraction <= cursor) {
+                    break;
+                }
+
+                fraction = Math.min(1.0, fraction);
+                TrackPoint sample = interpolate(start, end, fraction);
+                if (fraction == distanceFraction) {
+                    sample = withDistance(sample,
+                            lastSample.distanceMeters() + MAX_DISTANCE_METERS);
+                } else if (fraction == timeFraction) {
+                    sample = withElapsedTime(sample,
+                            lastSample.elapsedTimeSeconds() + MAX_TIME_SECONDS);
+                }
+
+                if (!sameValues(lastSample, sample)) {
+                    samples.add(sample);
+                    lastSample = sample;
+                }
+                cursor = fraction;
+                if (cursor >= 1.0) {
+                    break;
+                }
             }
-            samples.add(end);
         }
 
+        TrackPoint end = points.getLast();
+        if (!sameValues(samples.getLast(), end)) {
+            samples.add(end);
+        }
         return List.copyOf(samples);
     }
 
-    private List<TrackPoint> normalizeAndValidate(List<TrackPoint> route) {
+    private List<TrackPoint> validate(List<TrackPoint> route) {
+        if (route == null) {
+            throw new IllegalArgumentException("Маршрут не може бути null");
+        }
+
         List<TrackPoint> points = new ArrayList<>(route.size());
         for (TrackPoint point : route) {
             if (point == null) {
                 throw new IllegalArgumentException("Маршрут не може містити null-точки");
             }
-
-            if (points.isEmpty()) {
-                points.add(point);
-                continue;
-            }
-
-            TrackPoint previous = points.getLast();
-            if (point.distanceMeters() < previous.distanceMeters()
-                    || point.elapsedTimeSeconds() < previous.elapsedTimeSeconds()) {
-                throw new IllegalArgumentException("Накопичені відстань і час мають бути монотонними");
-            }
-
-            if (sameValues(previous, point)) {
-                continue;
-            }
-
-            if (point.distanceMeters() == previous.distanceMeters()
-                    && point.elapsedTimeSeconds() == previous.elapsedTimeSeconds()) {
-                throw new IllegalArgumentException(
-                        "Різні координати не можуть мати однакові накопичені відстань і час");
+            if (!points.isEmpty()) {
+                TrackPoint previous = points.getLast();
+                if (point.distanceMeters() < previous.distanceMeters()
+                        || point.elapsedTimeSeconds() < previous.elapsedTimeSeconds()) {
+                    throw new IllegalArgumentException(
+                            "Накопичені відстань і час мають бути монотонними");
+                }
             }
             points.add(point);
         }
         return points;
     }
 
-    private int subdivisionCount(TrackPoint start, TrackPoint end) {
-        double distanceDelta = end.distanceMeters() - start.distanceMeters();
-        double timeDelta = end.elapsedTimeSeconds() - start.elapsedTimeSeconds();
-        double requiredParts = Math.max(
-                Math.ceil(distanceDelta / MAX_DISTANCE_METERS),
-                Math.ceil(timeDelta / MAX_TIME_SECONDS));
-
-        if (!Double.isFinite(requiredParts) || requiredParts > Integer.MAX_VALUE) {
+    private void ensureSampleCountIsRepresentable(List<TrackPoint> points) {
+        TrackPoint start = points.getFirst();
+        TrackPoint end = points.getLast();
+        double distanceIntervals = Math.ceil(
+                (end.distanceMeters() - start.distanceMeters()) / MAX_DISTANCE_METERS);
+        double timeIntervals = Math.ceil(
+                (end.elapsedTimeSeconds() - start.elapsedTimeSeconds()) / MAX_TIME_SECONDS);
+        if (Math.max(distanceIntervals, timeIntervals) > Integer.MAX_VALUE - 1.0) {
             throw new IllegalArgumentException("Маршрут потребує надто багато контрольних точок");
         }
-        return Math.max(1, (int) requiredParts);
     }
 
     private TrackPoint interpolate(TrackPoint start, TrackPoint end, double fraction) {
+        if (fraction >= 1.0) {
+            return end;
+        }
         GeoPoint startPoint = start.geoPoint();
         GeoPoint endPoint = end.geoPoint();
-        GeoPoint position = new GeoPoint(
-                interpolate(startPoint.latitude(), endPoint.latitude(), fraction),
-                interpolate(startPoint.longitude(), endPoint.longitude(), fraction));
-
         return new TrackPoint(
-                position,
+                new GeoPoint(
+                        interpolate(startPoint.latitude(), endPoint.latitude(), fraction),
+                        interpolate(startPoint.longitude(), endPoint.longitude(), fraction)),
                 interpolate(start.distanceMeters(), end.distanceMeters(), fraction),
                 interpolate(start.elapsedTimeSeconds(), end.elapsedTimeSeconds(), fraction));
+    }
+
+    private TrackPoint withDistance(TrackPoint point, double distance) {
+        return new TrackPoint(point.geoPoint(), distance, point.elapsedTimeSeconds());
+    }
+
+    private TrackPoint withElapsedTime(TrackPoint point, double elapsedTime) {
+        return new TrackPoint(point.geoPoint(), point.distanceMeters(), elapsedTime);
     }
 
     private double interpolate(double start, double end, double fraction) {
