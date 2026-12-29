@@ -146,13 +146,15 @@ uses mocks and never calls external APIs.
 
 ## Search for places with Photon
 
-`GET /api/geocoding/search?query=Львів&limit=5&lang=uk`
+`GET /api/geocoding/search?query=Львів&limit=5&lang=en`
 
 Photon is hosted by HeiGIT at `https://api.heigit.org/photon/v1`; the search
 endpoint is `/api`. The application sends `q`, `limit`, and `lang` query
 parameters. Unicode and whitespace are URI-encoded by the HTTP client. `limit`
 defaults to 5 and must be from 1 to 10. `query` is trimmed and must contain
-2–150 Unicode characters. `lang` defaults to `uk`.
+2–150 Unicode characters. `lang` defaults to `en`, which is supported by the
+hosted Photon service. The search text itself can be Ukrainian; `lang` selects
+the preferred language of returned place names.
 
 The provider authenticates with the existing `ORS_API_KEY` environment
 variable using the `Authorization` header. Keep the key in the process

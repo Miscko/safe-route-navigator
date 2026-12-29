@@ -24,7 +24,7 @@ public final class GeocodingController {
     public List<PlaceSuggestionResponse> search(
             @RequestParam(name = "query") String query,
             @RequestParam(name = "limit", defaultValue = "5") int limit,
-            @RequestParam(name = "lang", defaultValue = "uk") String language) {
+            @RequestParam(name = "lang", defaultValue = "en") String language) {
         return geocodingService.search(query, limit, language).stream()
                 .map(PlaceSuggestionResponse::from)
                 .toList();

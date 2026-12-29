@@ -19,8 +19,8 @@ class PhotonSmokeTest {
     @Test
     @EnabledIfSystemProperty(named = "geocoding.smoke", matches = "true")
     void searchesForLvivAndTernopil() {
-        List<PlaceSuggestion> lviv = geocodingService.search("Львів", 5, "uk");
-        List<PlaceSuggestion> ternopil = geocodingService.search("Тернопіль", 5, "uk");
+        List<PlaceSuggestion> lviv = geocodingService.search("Львів", 5, "en");
+        List<PlaceSuggestion> ternopil = geocodingService.search("Тернопіль", 5, "en");
 
         printResults("Львів", lviv);
         printResults("Тернопіль", ternopil);
