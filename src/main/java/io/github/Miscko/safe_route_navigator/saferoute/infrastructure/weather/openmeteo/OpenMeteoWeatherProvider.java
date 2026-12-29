@@ -1,12 +1,16 @@
 package io.github.Miscko.safe_route_navigator.saferoute.infrastructure.weather.openmeteo;
 
+import io.github.Miscko.safe_route_navigator.saferoute.application.exception.ExternalServiceException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.port.WeatherProvider;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.GeoPoint;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.WeatherSnapshot;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.ResourceAccessException;
 
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -59,16 +63,38 @@ public final class OpenMeteoWeatherProvider implements WeatherProvider {
                             .build())
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (request, responseStatus) -> {
+                        int status = responseStatus.getStatusCode().value();
+                        ExternalServiceException.Kind kind = status == 429 || status == 401 || status == 403
+                                || status >= 500
+                                ? ExternalServiceException.Kind.UNAVAILABLE
+                                : ExternalServiceException.Kind.INVALID_RESPONSE;
                         throw new WeatherProviderException(
-                                "Open-Meteo повернув HTTP " + responseStatus.getStatusCode().value());
+                                "Open-Meteo повернув HTTP " + status, kind);
                     })
                     .body(OpenMeteoResponse.class);
         } catch (WeatherProviderException exception) {
             throw exception;
+        } catch (ResourceAccessException exception) {
+            ExternalServiceException.Kind kind = hasTimeoutCause(exception)
+                    ? ExternalServiceException.Kind.TIMEOUT
+                    : ExternalServiceException.Kind.UNAVAILABLE;
+            throw new WeatherProviderException(
+                    "Не вдалося отримати або десеріалізувати прогноз Open-Meteo", kind, exception);
         } catch (RestClientException exception) {
             throw new WeatherProviderException(
-                    "Не вдалося отримати або десеріалізувати прогноз Open-Meteo", exception);
+                    "Open-Meteo повернув некоректну відповідь",
+                    ExternalServiceException.Kind.INVALID_RESPONSE,
+                    exception);
         }
         return mapper.map(response, arrivalTime);
+    }
+
+    private boolean hasTimeoutCause(Throwable failure) {
+        for (Throwable cause = failure; cause != null && cause != cause.getCause(); cause = cause.getCause()) {
+            if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 }

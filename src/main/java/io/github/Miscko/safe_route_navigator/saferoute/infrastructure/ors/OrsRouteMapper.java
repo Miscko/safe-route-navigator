@@ -4,6 +4,7 @@ import io.github.Miscko.safe_route_navigator.saferoute.domain.model.GeoPoint;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.Route;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.TrackPoint;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.service.RouteSampler;
+import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteNotFoundException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,7 +35,7 @@ public final class OrsRouteMapper {
 
     Route toDomain(OrsDirectionsResponse response) {
         if (response == null || response.features() == null || response.features().isEmpty()) {
-            throw new OpenRouteServiceException("OpenRouteService повернув відповідь без маршруту");
+            throw new RouteNotFoundException("Маршрут між заданими координатами не знайдено");
         }
 
         OrsDirectionsResponse.Feature feature = response.features().getFirst();

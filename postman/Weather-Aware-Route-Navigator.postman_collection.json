@@ -1,0 +1,62 @@
+{
+  "info": {
+    "_postman_id": "44b722dd-68c9-4ad1-95c1-8c8a3146feae",
+    "name": "Weather-Aware Route Navigator",
+    "description": "Manual REST API request for a route weather forecast. Requires the application and configured external providers to be running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Create route weather forecast",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": {\n    \"latitude\": 49.8397,\n    \"longitude\": 24.0311\n  },\n  \"destination\": {\n    \"latitude\": 49.5535,\n    \"longitude\": 25.5948\n  },\n  \"departureTime\": \"{{departureTime}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/routes/forecast",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "routes",
+            "forecast"
+          ]
+        },
+        "description": "Builds a driving route and returns hourly weather/risk forecasts for its control points."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const future = new Date(Date.now() + 60 * 60 * 1000);",
+              "pm.variables.set('departureTime', future.toISOString());"
+            ]
+          }
+        }
+      ],
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ]
+}
