@@ -63,7 +63,7 @@ application service is called.
 
 ## Photon geocoding
 
-The application also provides `GET /api/geocoding/search?query=Львів&limit=5&lang=uk`
+The application also provides `GET /api/geocoding/search?query=Львів&limit=5&lang=en`
 through HeiGIT's hosted Photon endpoint at `https://api.heigit.org/photon/v1`.
 It uses the existing `ORS_API_KEY` environment variable in the `Authorization`
 header; the key is not stored in application files. The endpoint returns ordered
@@ -72,3 +72,35 @@ endpoint automatically. Import the Postman collection to try Lviv, Ternopil,
 and invalid-query examples. See [API.md](API.md) for request details and status
 codes. The optional `PhotonSmokeTest` requires `-Dgeocoding.smoke=true` and is
 not part of regular automated runs.
+
+## Frontend
+
+The Ukrainian, responsive Vanilla JavaScript interface is served by Spring Boot
+from `src/main/resources/static` at `http://localhost:8080/`. It uses Leaflet
+1.9.4 and OpenStreetMap tiles with visible attribution. The map uses the original
+route geometry and each backend-provided segment geometry; it does not calculate
+or approximate road geometry in the browser. Place selection uses the Photon
+geocoding REST endpoint, while route/weather data comes from
+`POST /api/routes/forecast`.
+
+### Start and manually verify
+
+1. Ensure `ORS_API_KEY` is configured in the environment for the Spring process.
+   The key is never used by the browser.
+2. From the project root, run `.\mvnw.cmd spring-boot:run`.
+3. Open `http://localhost:8080/` and search for **Львів** and **Тернопіль**.
+4. Choose a specific suggestion for both fields. Change a selected name and
+   verify that the previous coordinate selection is cleared.
+5. Set a future departure time and build the route. Inspect the summary, full
+   route line, colored risk segments and control-point markers.
+6. Open a control-point popup and confirm it shows arrival/forecast times,
+   weather values (or “Немає даних”), risk and translated reasons.
+7. Test a short geocoding query and a route whose provider fails; confirm that
+   the UI displays a safe Ukrainian error message. Search and build a second
+   route to confirm old map layers are removed.
+8. Use browser responsive mode or a phone-sized viewport to verify the vertical
+   mobile layout, form, map, summary and waypoint list.
+
+The OSM public tile service is used under its published usage policy. The UI
+does not prefetch or bulk-download tiles. Displayed risk levels are
+demonstrational forecasts, not safety guarantees.

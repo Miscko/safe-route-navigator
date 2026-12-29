@@ -58,12 +58,12 @@ class PhotonGeocodingProviderTest {
                         "/api?q=%D0%9B%D1%8C%D0%B2%D1%96%D0%B2%20%D1%86%D0%B5%D0%BD%D1%82%D1%80")))
                 .andExpect(method(GET))
                 .andExpect(queryParam("limit", "5"))
-                .andExpect(queryParam("lang", "uk"))
+                .andExpect(queryParam("lang", "en"))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "test-photon-key"))
                 .andRespond(withSuccess(RESPONSE, MediaType.APPLICATION_JSON));
 
         List<PlaceSuggestion> suggestions = provider(builder, "test-photon-key")
-                .search("Львів центр", 5, "uk");
+                .search("Львів центр", 5, "en");
 
         server.verify();
         assertEquals(2, suggestions.size());

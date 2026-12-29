@@ -33,8 +33,8 @@ class GeocodingControllerTest {
     private GeocodingService geocodingService;
 
     @Test
-    void returnsSuggestionsWithDefaultLimitAndUkrainianLanguage() throws Exception {
-        when(geocodingService.search("  Львів центр  ", 5, "uk")).thenReturn(List.of(
+    void returnsSuggestionsWithDefaultLimitAndSupportedEnglishLanguagePreference() throws Exception {
+        when(geocodingService.search("  Львів центр  ", 5, "en")).thenReturn(List.of(
                 new PlaceSuggestion("Львів", "Львів, Львівська область, Україна",
                         new GeoPoint(49.8397, 24.0297), "Україна", "UA", "Львівська область"),
                 new PlaceSuggestion("Львів", "Львів, Польща",
@@ -50,17 +50,17 @@ class GeocodingControllerTest {
                 .andExpect(jsonPath("$[0].latitude").value(49.8397))
                 .andExpect(jsonPath("$[0].longitude").value(24.0297))
                 .andExpect(jsonPath("$[1].countryCode").value("PL"));
-        verify(geocodingService).search("  Львів центр  ", 5, "uk");
+        verify(geocodingService).search("  Львів центр  ", 5, "en");
     }
 
     @Test
     void acceptsCustomLimitAndLanguageAndReturnsEmptyArray() throws Exception {
-        when(geocodingService.search("Тернопіль", 3, "uk")).thenReturn(List.of());
+        when(geocodingService.search("Тернопіль", 3, "en")).thenReturn(List.of());
 
         mockMvc.perform(get("/api/geocoding/search")
                         .param("query", "Тернопіль")
                         .param("limit", "3")
-                        .param("lang", "uk"))
+                        .param("lang", "en"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$.length()").value(0));
@@ -96,7 +96,7 @@ class GeocodingControllerTest {
         org.mockito.Mockito.doAnswer(invocation -> {
             throw new ExternalServiceException(
                     "secret key or upstream body", ExternalServiceException.Kind.UNAVAILABLE);
-        }).when(geocodingService).search(anyString(), eq(5), eq("uk"));
+        }).when(geocodingService).search(anyString(), eq(5), eq("en"));
 
         mockMvc.perform(get("/api/geocoding/search").param("query", "Львів"))
                 .andExpect(status().isServiceUnavailable())
@@ -106,14 +106,14 @@ class GeocodingControllerTest {
         org.mockito.Mockito.doAnswer(invocation -> {
             throw new ExternalServiceException(
                     "private body", ExternalServiceException.Kind.INVALID_RESPONSE);
-        }).when(geocodingService).search(anyString(), eq(5), eq("uk"));
+        }).when(geocodingService).search(anyString(), eq(5), eq("en"));
         mockMvc.perform(get("/api/geocoding/search").param("query", "Львів"))
                 .andExpect(status().isBadGateway());
 
         org.mockito.Mockito.doAnswer(invocation -> {
             throw new ExternalServiceException(
                     "timeout detail", ExternalServiceException.Kind.TIMEOUT);
-        }).when(geocodingService).search(anyString(), eq(5), eq("uk"));
+        }).when(geocodingService).search(anyString(), eq(5), eq("en"));
         mockMvc.perform(get("/api/geocoding/search").param("query", "Львів"))
                 .andExpect(status().isGatewayTimeout());
     }
