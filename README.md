@@ -104,3 +104,37 @@ geocoding REST endpoint, while route/weather data comes from
 The OSM public tile service is used under its published usage policy. The UI
 does not prefetch or bulk-download tiles. Displayed risk levels are
 demonstrational forecasts, not safety guarantees.
+
+## Локальне кешування Caffeine
+
+Caffeine — це швидкий thread-safe кеш у пам’яті одного екземпляра застосунку.
+`Cache HIT` означає, що потрібне значення вже знайдено в кеші; `Cache MISS` —
+що для нього виконується завантаження з відповідного провайдера. TTL (time to
+live) визначає строк життя запису від моменту запису: погодний прогноз зберігається
+10 хвилин, а непорожній результат геокодування — 24 години. `expireAfterWrite`
+не продовжує строк життя при читанні. Коли розмір досягає ліміту, eviction
+видаляє записи за внутрішньою політикою Caffeine; ліміти за замовчуванням — 10 000
+погодних записів і 5 000 пошукових результатів.
+
+`CachedWeatherProvider` і `CachedGeocodingProvider` — декоратори портів:
+вони обгортають наявні HTTP-адаптери та додають кешування, не змінюючи
+application- чи domain-контракти й не створюючи додаткових HTTP-клієнтів.
+Погодні ключі містять точні координати та годину, округлену вгору тим самим
+методом, що використовується Open-Meteo. Неповні знімки погоди, порожні
+результати геокодування та помилки провайдерів не кешуються. Для геокодування
+ключ враховує нормалізований текст, limit і мову.
+
+Локальний кеш достатній для поточного MVP: він не додає сервіс для розгортання,
+мережеву затримку чи окрему інфраструктуру. Його вміст не спільний між
+екземплярами застосунку; розподілений Redis-кеш можна розглядати, якщо з’явиться
+потреба в кластеризації. Virtual Threads і надалі виконують погодні HTTP-запити:
+після першого завантаження конкурентні запити з тим самим ключем об’єднуються
+атомарним завантаженням Caffeine, а подальші запити читають кеш без HTTP-виклику.
+Кеш не змінює наявний Semaphore-ліміт конкурентних погодних запитів.
+
+Параметри можна змінювати в `application.properties` або через environment/
+command-line overrides: `route.cache.enabled`, `route.cache.weather.ttl`,
+`route.cache.weather.maximum-size`, `route.cache.geocoding.ttl` і
+`route.cache.geocoding.maximum-size`. `CacheStatistics.snapshot()` надає лише
+hitCount, missCount та evictionCount окремо для погоди й геокодування; ключі,
+координати, адреси та API-ключі в статистику не потрапляють.
