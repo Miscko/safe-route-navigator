@@ -60,3 +60,15 @@ error statuses, and a Postman collection are documented in [API.md](API.md) and
 [`postman/Weather-Aware-Route-Navigator.postman_collection.json`](postman/Weather-Aware-Route-Navigator.postman_collection.json).
 Requests use ISO-8601 `OffsetDateTime`; coordinates are validated before the
 application service is called.
+
+## Photon geocoding
+
+The application also provides `GET /api/geocoding/search?query=Львів&limit=5&lang=uk`
+through HeiGIT's hosted Photon endpoint at `https://api.heigit.org/photon/v1`.
+It uses the existing `ORS_API_KEY` environment variable in the `Authorization`
+header; the key is not stored in application files. The endpoint returns ordered
+place suggestions for explicit user selection and does not choose a route
+endpoint automatically. Import the Postman collection to try Lviv, Ternopil,
+and invalid-query examples. See [API.md](API.md) for request details and status
+codes. The optional `PhotonSmokeTest` requires `-Dgeocoding.smoke=true` and is
+not part of regular automated runs.

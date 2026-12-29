@@ -143,3 +143,65 @@ request, formatted as an ISO timestamp with UTC offset. Start the Spring
 application locally and send **Create route weather forecast**. This request
 uses the real configured providers when sent manually; the automated test suite
 uses mocks and never calls external APIs.
+
+## Search for places with Photon
+
+`GET /api/geocoding/search?query=Львів&limit=5&lang=uk`
+
+Photon is hosted by HeiGIT at `https://api.heigit.org/photon/v1`; the search
+endpoint is `/api`. The application sends `q`, `limit`, and `lang` query
+parameters. Unicode and whitespace are URI-encoded by the HTTP client. `limit`
+defaults to 5 and must be from 1 to 10. `query` is trimmed and must contain
+2–150 Unicode characters. `lang` defaults to `uk`.
+
+The provider authenticates with the existing `ORS_API_KEY` environment
+variable using the `Authorization` header. Keep the key in the process
+environment only; never put it in this documentation, source, logs, or Postman.
+If the variable is missing, the endpoint responds with 503.
+
+### Successful response
+
+The result is an array sorted in Photon relevance order. Multiple results with
+the same name remain separate candidates, and the application never selects
+the first result automatically. Coordinates in the Photon response are GeoJSON
+`[longitude, latitude]`; response DTOs expose named `latitude` and `longitude`
+values in the domain's conventional order.
+
+```json
+[
+  {
+    "name": "Львів",
+    "displayName": "Львів, Львівська область, Україна",
+    "latitude": 49.8397,
+    "longitude": 24.0297,
+    "country": "Україна",
+    "countryCode": "UA",
+    "region": "Львівська область"
+  }
+]
+```
+
+Coordinates above are an illustrative example, not data returned by this
+implementation. A search with no matches returns `200 OK` and `[]`. Optional
+address attributes such as country, countryCode, and region can be `null`.
+
+### Geocoding errors
+
+Errors use the same safe ProblemDetail format described for the route forecast:
+
+| Status | Meaning |
+|---|---|
+| 400 | Missing/short/long query, invalid limit or language, or malformed request parameter |
+| 502 | Photon returned malformed JSON/GeoJSON, invalid coordinates, or another invalid response |
+| 503 | Photon/API key unavailable, external authorization failure, rate limit, or upstream service unavailable |
+| 504 | Photon request timed out |
+| 500 | Unexpected internal error |
+
+No upstream response body, API key, or stack trace is exposed.
+
+The manual `PhotonSmokeTest` is disabled by default and may be run deliberately
+with:
+
+```powershell
+.\mvnw.cmd "-Dtest=PhotonSmokeTest" "-Dgeocoding.smoke=true" test
+```
