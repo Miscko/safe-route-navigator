@@ -1,6 +1,8 @@
 package io.github.Miscko.safe_route_navigator.saferoute.application.service;
 
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteForecastException;
+import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteLimitExceededException;
+import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteNotFoundException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.WeatherProviderException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.port.RouteProvider;
 import io.github.Miscko.safe_route_navigator.saferoute.application.port.WeatherProvider;
@@ -236,7 +238,7 @@ class RouteForecastServiceTest {
 
         org.mockito.Mockito.doReturn(null)
                 .when(routeProvider).getDrivingRoute(START, DESTINATION);
-        assertThrows(RouteForecastException.class,
+        assertThrows(RouteNotFoundException.class,
                 () -> service.forecastRoute(START, DESTINATION, NOW));
     }
 
@@ -253,7 +255,7 @@ class RouteForecastServiceTest {
         RouteForecastService limited = serviceWith(
                 routeProvider, weatherProvider, executor, new Semaphore(4), 2);
 
-        assertThrows(RouteForecastException.class,
+        assertThrows(RouteLimitExceededException.class,
                 () -> limited.forecastRoute(START, DESTINATION, NOW));
         verify(weatherProvider, never()).getForecast(any(), any());
     }

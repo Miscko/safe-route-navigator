@@ -51,3 +51,12 @@ Run the optional live end-to-end route/weather smoke test manually:
 
 The smoke test calls the configured OpenRouteService and Open-Meteo adapters;
 regular automated tests use mocks and do not access the internet.
+
+## REST API
+
+Start the application with `.\mvnw.cmd spring-boot:run`, then send a
+`POST http://localhost:8080/api/routes/forecast` request. The endpoint contract,
+error statuses, and a Postman collection are documented in [API.md](API.md) and
+[`postman/Weather-Aware-Route-Navigator.postman_collection.json`](postman/Weather-Aware-Route-Navigator.postman_collection.json).
+Requests use ISO-8601 `OffsetDateTime`; coordinates are validated before the
+application service is called.

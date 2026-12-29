@@ -1,0 +1,145 @@
+# REST API
+
+## Create a route weather forecast
+
+`POST /api/routes/forecast`
+
+Content type: `application/json`.
+
+The departure timestamp must be ISO-8601 with an explicit UTC offset. The API
+converts it to an `Instant`; a departure time in the past is rejected by the
+application service.
+
+### Request
+
+```json
+{
+  "start": {
+    "latitude": 49.8397,
+    "longitude": 24.0311
+  },
+  "destination": {
+    "latitude": 49.5535,
+    "longitude": 25.5948
+  },
+  "departureTime": "2026-12-29T12:00:00+02:00"
+}
+```
+
+`latitude` is in degrees from -90 through 90; `longitude` is in degrees from
+-180 through 180. Both coordinates and all request fields are required.
+
+### Successful response
+
+```json
+{
+  "distanceMeters": 127988.0,
+  "durationSeconds": 8450.0,
+  "departureTime": "2026-12-29T10:00:00Z",
+  "expectedArrivalTime": "2026-12-29T12:20:50Z",
+  "overallRisk": "UNKNOWN",
+  "riskCounts": {
+    "SAFE": 1,
+    "WARNING": 0,
+    "DANGER": 0,
+    "UNKNOWN": 1
+  },
+  "weatherDataComplete": false,
+  "safetyNotice": "Ризик є демонстраційною прогнозною оцінкою і не гарантує безпеку дорожнього руху.",
+  "geometry": [
+    {"latitude": 49.8397, "longitude": 24.0311},
+    {"latitude": 49.7, "longitude": 24.5},
+    {"latitude": 49.5535, "longitude": 25.5948}
+  ],
+  "controlPoints": [
+    {
+      "index": 0,
+      "latitude": 49.8397,
+      "longitude": 24.0311,
+      "cumulativeDistanceMeters": 0.0,
+      "cumulativeElapsedSeconds": 0.0,
+      "arrivalTime": "2026-12-29T10:00:00Z",
+      "forecastTime": "2026-12-29T10:00:00Z",
+      "weather": {
+        "temperatureCelsius": 4.2,
+        "precipitationMmPerHour": 0.0,
+        "snowfallCmPerHour": 0.0,
+        "windSpeedKmh": 12.0,
+        "windGustKmh": 24.0,
+        "visibilityMeters": 10000.0
+      },
+      "riskLevel": "SAFE",
+      "riskReasons": []
+    },
+    {
+      "index": 1,
+      "latitude": 49.5535,
+      "longitude": 25.5948,
+      "cumulativeDistanceMeters": 127988.0,
+      "cumulativeElapsedSeconds": 8450.0,
+      "arrivalTime": "2026-12-29T12:20:50Z",
+      "forecastTime": null,
+      "weather": null,
+      "riskLevel": "UNKNOWN",
+      "riskReasons": ["WEATHER_DATA_UNAVAILABLE"]
+    }
+  ],
+  "segments": [
+    {
+      "startControlPointIndex": 0,
+      "endControlPointIndex": 1,
+      "riskLevel": "UNKNOWN",
+      "riskReasons": ["WEATHER_DATA_UNAVAILABLE"],
+      "geometry": [
+        {"latitude": 49.8397, "longitude": 24.0311},
+        {"latitude": 49.7, "longitude": 24.5}
+      ]
+    }
+  ]
+}
+```
+
+The response retains the route's entire original geometry. Segment geometry is
+cut from that route polyline and includes its control-point boundaries; it does
+not replace road shape with straight lines between controls. Coordinates always
+use named `latitude` and `longitude` fields.
+
+Distance is measured in metres and duration/elapsed time in seconds.
+Temperature is °C, precipitation mm/hour, snowfall cm/hour, wind and gusts
+km/hour, and visibility metres. `forecastTime` is the actual UTC time selected
+by the hourly weather provider. If weather for a control point is unavailable,
+both its `weather` and `forecastTime` values are `null`; the route response still
+returns HTTP 200 and marks that point `UNKNOWN`.
+
+Risk thresholds are demonstrational and require validation. Forecast assessments
+are not a guarantee of road safety. Segment risk is an approximation based on
+the assessments at adjacent control points.
+
+### Error responses
+
+Errors use Spring `ProblemDetail` JSON (`application/problem+json`) with `type`,
+`title`, `status`, and a safe `detail`. Validation failures can also include
+`invalidFields`. Internal exception messages, stack traces, upstream response
+bodies, credentials, and API keys are not returned.
+
+| Status | Meaning |
+|---|---|
+| 400 | Invalid JSON, coordinates, required fields, timestamp or past departure |
+| 404 | No route found for the supplied coordinates |
+| 422 | Route/control-point limit or forecast constraints prevent processing |
+| 502 | External service returned an invalid response |
+| 503 | External API or its configuration is unavailable |
+| 504 | External API timed out |
+| 500 | Unexpected internal error |
+
+Authentication errors from an external API are reported as external service
+configuration/availability errors, not as user authentication failures.
+
+## Test with Postman
+
+Import `postman/Weather-Aware-Route-Navigator.postman_collection.json`. Its
+pre-request script sets `departureTime` to one hour in the future for each
+request, formatted as an ISO timestamp with UTC offset. Start the Spring
+application locally and send **Create route weather forecast**. This request
+uses the real configured providers when sent manually; the automated test suite
+uses mocks and never calls external APIs.

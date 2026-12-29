@@ -1,6 +1,8 @@
 package io.github.Miscko.safe_route_navigator.saferoute.application.service;
 
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteForecastException;
+import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteLimitExceededException;
+import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteNotFoundException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.WeatherProviderException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.port.RouteProvider;
 import io.github.Miscko.safe_route_navigator.saferoute.application.port.WeatherProvider;
@@ -85,11 +87,11 @@ public final class RouteForecastService {
 
         Route route = routeProvider.getDrivingRoute(start, destination);
         if (route == null) {
-            throw new RouteForecastException("Постачальник маршрутів не повернув маршрут");
+            throw new RouteNotFoundException("Маршрут між заданими координатами не знайдено");
         }
         List<TrackPoint> controlPoints = route.controlPoints();
         if (controlPoints.size() > maxControlPoints) {
-            throw new RouteForecastException(
+            throw new RouteLimitExceededException(
                     "Кількість контрольних точок перевищує дозволений ліміт " + maxControlPoints);
         }
 
