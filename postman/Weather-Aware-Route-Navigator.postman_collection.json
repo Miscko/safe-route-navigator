@@ -51,6 +51,63 @@
         }
       ],
       "response": []
+    },
+    {
+      "name": "Search Lviv",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/geocoding/search?query=Львів&limit=5&lang=uk",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "geocoding", "search"],
+          "query": [
+            {"key": "query", "value": "Львів"},
+            {"key": "limit", "value": "5"},
+            {"key": "lang", "value": "uk"}
+          ]
+        },
+        "description": "Returns ranked Photon place suggestions; select a result explicitly."
+      },
+      "response": []
+    },
+    {
+      "name": "Search Ternopil",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/geocoding/search?query=Тернопіль&limit=5&lang=uk",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "geocoding", "search"],
+          "query": [
+            {"key": "query", "value": "Тернопіль"},
+            {"key": "limit", "value": "5"},
+            {"key": "lang", "value": "uk"}
+          ]
+        },
+        "description": "Searches Ukrainian-language Photon results for Ternopil."
+      },
+      "response": []
+    },
+    {
+      "name": "Invalid geocoding query",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/geocoding/search?query=a&limit=5&lang=uk",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "geocoding", "search"],
+          "query": [
+            {"key": "query", "value": "a"},
+            {"key": "limit", "value": "5"},
+            {"key": "lang", "value": "uk"}
+          ]
+        },
+        "description": "Expected response: HTTP 400 because query has fewer than two characters."
+      },
+      "response": []
     }
   ],
   "variable": [
