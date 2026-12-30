@@ -1,4 +1,10 @@
-import { ApiError, buildForecast } from "./api.js";
+import {
+  ApiError,
+  buildForecast,
+  deleteRouteHistory,
+  getRouteHistory,
+  listRouteHistory
+} from "./api.js";
 import { attachAutocomplete } from "./geocoding.js";
 import { clearRouteLayers, colorForRisk, focusWaypoint, initializeMap, renderForecast, riskLabel } from "./map.js";
 
@@ -21,6 +27,11 @@ const startAutocomplete = attachAutocomplete(startInput, { onSelect: place => { 
 const destinationAutocomplete = attachAutocomplete(destinationInput, { onSelect: place => { destinationSelection = place; } });
 setTimezoneLabel();
 setDefaultDepartureTime();
+document.getElementById("refresh-history").addEventListener("click", loadRouteHistory);
+document.getElementById("close-history-detail").addEventListener("click", () => {
+  document.getElementById("history-detail").hidden = true;
+});
+loadRouteHistory();
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
@@ -48,13 +59,22 @@ form.addEventListener("submit", async event => {
   document.getElementById("map-point-count").textContent = "";
   statusRegion.textContent = "Будуємо маршрут і отримуємо прогноз погоди.";
   try {
-    const forecast = await buildForecast({
+    const result = await buildForecast({
       start: { latitude: startSelection.latitude, longitude: startSelection.longitude },
       destination: { latitude: destinationSelection.latitude, longitude: destinationSelection.longitude },
-      departureTime: departureDate.toISOString()
+      departureTime: departureDate.toISOString(),
+      saveHistory: document.getElementById("save-history").checked
     });
-    displayForecast(forecast);
-    statusRegion.textContent = "Маршрут і погодний прогноз готові.";
+    displayForecast(result.body);
+    const historyId = result.headers.get("X-Route-History-Id");
+    if (historyId) {
+      document.getElementById("history-save-status").textContent = `Збережено в історії (${historyId}).`;
+      await loadRouteHistory();
+      statusRegion.textContent = "Маршрут і прогноз готові; прогноз збережено в історії.";
+    } else {
+      document.getElementById("history-save-status").textContent = "";
+      statusRegion.textContent = "Маршрут і погодний прогноз готові.";
+    }
   } catch (error) {
     showError(localizeApiError(error));
     document.getElementById("map-caption").textContent = "Не вдалося оновити маршрут";
@@ -197,4 +217,131 @@ function formatDateTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.valueOf()) ? "—"
     : new Intl.DateTimeFormat("uk-UA", { dateStyle: "short", timeStyle: "short" }).format(date);
+}
+
+async function loadRouteHistory() {
+  const error = document.getElementById("history-error");
+  error.hidden = true;
+  try {
+    const page = await listRouteHistory();
+    renderHistoryList(page.items || []);
+  } catch (failure) {
+    error.textContent = historyErrorMessage(failure);
+    error.hidden = false;
+  }
+}
+
+function renderHistoryList(items) {
+  const list = document.getElementById("history-list");
+  const empty = document.getElementById("history-empty");
+  list.replaceChildren();
+  empty.hidden = items.length > 0;
+  items.forEach(item => {
+    const row = document.createElement("li");
+    row.className = "history-item";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "history-open";
+    const title = document.createElement("strong");
+    title.textContent = `${formatCoordinate(item.startLatitude, item.startLongitude)} → ${formatCoordinate(item.destinationLatitude, item.destinationLongitude)}`;
+    const info = document.createElement("span");
+    info.textContent = `${formatDateTime(item.createdAt)} · ${riskLabel(item.overallRiskLevel)} · ${formatDistance(item.distanceMeters)}`;
+    open.append(title, info);
+    open.addEventListener("click", () => showHistoryDetail(item.id));
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "history-delete";
+    remove.textContent = "Видалити";
+    remove.setAttribute("aria-label", "Видалити збережений маршрут");
+    remove.addEventListener("click", () => removeHistoryItem(item.id));
+    row.append(open, remove);
+    list.append(row);
+  });
+}
+
+async function showHistoryDetail(id) {
+  const error = document.getElementById("history-error");
+  error.hidden = true;
+  try {
+    const history = await getRouteHistory(id);
+    renderHistoryDetail(history);
+  } catch (failure) {
+    error.textContent = historyErrorMessage(failure);
+    error.hidden = false;
+  }
+}
+
+function renderHistoryDetail(history) {
+  const panel = document.getElementById("history-detail");
+  const content = document.getElementById("history-detail-content");
+  content.replaceChildren();
+  const overview = document.createElement("p");
+  overview.className = "history-point";
+  overview.textContent = `${formatCoordinate(history.startLatitude, history.startLongitude)} → ${formatCoordinate(history.destinationLatitude, history.destinationLongitude)} · ${formatDistance(history.distanceMeters)} · ${formatDuration(history.durationSeconds)} · ${riskLabel(history.overallRiskLevel)}`;
+  content.append(overview);
+
+  (history.points || []).forEach(point => {
+    const card = document.createElement("article");
+    card.className = "history-point";
+    const title = document.createElement("strong");
+    title.textContent = `Контрольна точка ${point.index + 1} · ${riskLabel(point.riskLevel)}`;
+    const arrival = document.createElement("span");
+    arrival.textContent = `Прибуття: ${formatDateTime(point.arrivalTime)}`;
+    const forecast = document.createElement("span");
+    forecast.textContent = `Час прогнозу: ${point.forecastTime ? formatDateTime(point.forecastTime) : "Немає даних"}`;
+    const weather = point.weather;
+    const values = document.createElement("span");
+    values.textContent = weather
+      ? `Температура: ${formatNullable(weather.temperatureCelsius, "°C")}; опади: ${formatNullable(weather.precipitationMmPerHour, " мм/год")}; снігопад: ${formatNullable(weather.snowfallCmPerHour, " см/год")}; вітер: ${formatNullable(weather.windSpeedKmh, " км/год")}; пориви: ${formatNullable(weather.windGustKmh, " км/год")}; видимість: ${formatNullable(weather.visibilityMeters, " м")}`
+      : "Погодні дані: немає даних";
+    const reasons = document.createElement("span");
+    reasons.textContent = `Причини: ${(point.riskReasons || []).map(riskReasonLabel).join(", ") || "немає"}`;
+    card.append(title, arrival, forecast, values, reasons);
+    content.append(card);
+  });
+  panel.hidden = false;
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function removeHistoryItem(id) {
+  if (!window.confirm("Видалити цей збережений маршрут з історії?")) return;
+  try {
+    await deleteRouteHistory(id);
+    document.getElementById("history-detail").hidden = true;
+    await loadRouteHistory();
+  } catch (failure) {
+    const error = document.getElementById("history-error");
+    error.textContent = historyErrorMessage(failure);
+    error.hidden = false;
+  }
+}
+
+function formatCoordinate(latitude, longitude) {
+  return `${formatNumber(latitude, 4)}, ${formatNumber(longitude, 4)}`;
+}
+
+function formatNullable(value, suffix = "") {
+  return value == null ? "Немає даних" : `${formatNumber(value, 1)}${suffix}`;
+}
+
+function historyErrorMessage(error) {
+  if (!(error instanceof ApiError)) return "Не вдалося завантажити історію. Спробуйте ще раз.";
+  if (error.status === 404) return "Збережений маршрут не знайдено.";
+  if (error.status === 400) return "Некоректні параметри запиту історії.";
+  return "Не вдалося виконати операцію з історією. Перевірте доступність бази даних.";
+}
+
+function riskReasonLabel(reason) {
+  const labels = {
+    PRECIPITATION: "Опади",
+    HEAVY_PRECIPITATION: "Сильні опади",
+    POTENTIAL_ICE: "Можлива ожеледиця",
+    SNOWFALL: "Снігопад",
+    STRONG_WIND: "Сильний вітер",
+    DANGEROUS_WIND_GUSTS: "Небезпечні пориви вітру",
+    LIMITED_VISIBILITY: "Обмежена видимість",
+    WEATHER_DATA_UNAVAILABLE: "Погодні дані недоступні"
+  };
+  return labels[reason] || reason;
 }

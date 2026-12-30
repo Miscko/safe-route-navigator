@@ -6,6 +6,7 @@ import io.github.Miscko.safe_route_navigator.saferoute.application.exception.Ext
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteForecastException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteNotFoundException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.service.RouteForecastService;
+import io.github.Miscko.safe_route_navigator.saferoute.application.service.RouteHistoryService;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.GeoPoint;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.RiskAssessment;
 import io.github.Miscko.safe_route_navigator.saferoute.domain.model.RiskLevel;
@@ -28,9 +29,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -58,6 +61,9 @@ class RouteForecastControllerTest {
 
     @MockitoBean
     private RouteForecastService routeForecastService;
+
+    @MockitoBean
+    private RouteHistoryService routeHistoryService;
 
     @BeforeEach
     void setUp() {
@@ -88,6 +94,40 @@ class RouteForecastControllerTest {
                 eq(new GeoPoint(49.0, 24.0)),
                 eq(new GeoPoint(49.1, 24.1)),
                 eq(DEPARTURE));
+        org.mockito.Mockito.verify(routeHistoryService, never()).save(any());
+    }
+
+    @Test
+    void onlySavesHistoryWhenExplicitlyRequestedAndReturnsItsIdInHeader() throws Exception {
+        UUID historyId = UUID.randomUUID();
+        when(routeHistoryService.save(any())).thenReturn(historyId);
+
+        mockMvc.perform(post("/api/routes/forecast")
+                        .queryParam("saveHistory", "true")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_REQUEST))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string("X-Route-History-Id", historyId.toString()))
+                .andExpect(jsonPath("$.distanceMeters").value(20_000.0));
+
+        org.mockito.Mockito.verify(routeHistoryService).save(any());
+    }
+
+    @Test
+    void doesNotClaimSaveSucceededWhenPersistenceFails() throws Exception {
+        when(routeHistoryService.save(any())).thenThrow(
+                new org.springframework.dao.DataAccessResourceFailureException("private db detail"));
+
+        mockMvc.perform(post("/api/routes/forecast")
+                        .queryParam("saveHistory", "true")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_REQUEST))
+                .andExpect(status().isInternalServerError())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().doesNotExist("X-Route-History-Id"))
+                .andExpect(jsonPath("$.detail")
+                        .value("The persistence operation could not be completed."));
     }
 
     @Test

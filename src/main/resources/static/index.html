@@ -68,6 +68,11 @@
             <span id="timezone-label" class="field-hint"></span>
           </div>
 
+          <label class="save-history-control">
+            <input id="save-history" type="checkbox">
+            <span>Зберегти в історію</span>
+          </label>
+          <p id="history-save-status" class="history-save-status" aria-live="polite"></p>
           <p id="form-error" class="form-error" role="alert" hidden></p>
           <button id="submit-route" class="primary-button" type="submit">
             <span class="button-label">Побудувати маршрут</span><span class="button-arrow" aria-hidden="true">→</span>
@@ -102,6 +107,24 @@
             <span id="waypoint-total" class="waypoint-total">0</span>
           </div>
           <ol id="waypoint-list" class="waypoint-list"></ol>
+        </section>
+
+        <section id="history-section" class="history-section" aria-live="polite">
+          <div class="section-heading history-heading">
+            <div><p class="eyebrow">ЗБЕРЕЖЕНІ ПРОГНОЗИ</p><h2>Історія маршрутів</h2></div>
+            <button id="refresh-history" class="history-refresh" type="button" aria-label="Оновити історію">↻</button>
+          </div>
+          <p id="history-error" class="history-error" role="alert" hidden></p>
+          <ol id="history-list" class="history-list"></ol>
+          <p id="history-empty" class="history-empty">Збережених маршрутів поки немає.</p>
+          <section id="history-detail" class="history-detail" hidden>
+            <div class="history-detail-heading">
+              <h3>Збережений історичний прогноз</h3>
+              <button id="close-history-detail" class="history-refresh" type="button" aria-label="Закрити деталі">×</button>
+            </div>
+            <p class="history-notice">Це збережений прогноз на минулий час, а не актуальна оцінка погоди чи дорожньої безпеки. Геометрію маршруту не збережено.</p>
+            <div id="history-detail-content"></div>
+          </section>
         </section>
       </aside>
 

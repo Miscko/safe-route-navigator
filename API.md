@@ -4,6 +4,12 @@
 
 `POST /api/routes/forecast`
 
+Add `?saveHistory=true` to opt in to persisting this forecast. The default is
+`false`; no history row is created unless explicitly requested. A successful
+saved response retains the same JSON body and adds the `X-Route-History-Id`
+response header. If persistence fails, the request returns an error and does
+not claim the route was saved.
+
 Content type: `application/json`.
 
 The departure timestamp must be ISO-8601 with an explicit UTC offset. The API
@@ -134,6 +140,80 @@ bodies, credentials, and API keys are not returned.
 
 Authentication errors from an external API are reported as external service
 configuration/availability errors, not as user authentication failures.
+
+## Saved route history
+
+History endpoints are intended only for the local single-user MVP. They have no
+user authentication or ownership isolation and must not be exposed as a
+multi-user public service.
+
+### List saved forecasts
+
+`GET /api/route-history?page=0&size=20`
+
+Pages are zero-based, `size` defaults to 20 and is limited to 1–100. Entries are
+ordered newest first by `createdAt`. The response contains summaries and page
+metadata:
+
+```json
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "startLatitude": 49.8397,
+      "startLongitude": 24.0311,
+      "destinationLatitude": 49.5535,
+      "destinationLongitude": 25.5948,
+      "createdAt": "2026-12-30T10:00:00Z",
+      "departureTime": "2026-12-30T10:00:00Z",
+      "arrivalTime": "2026-12-30T12:20:00Z",
+      "distanceMeters": 127988.0,
+      "durationSeconds": 8400.0,
+      "overallRiskLevel": "UNKNOWN",
+      "weatherDataComplete": false
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+### Get a saved forecast
+
+`GET /api/route-history/{uuid}`
+
+Returns route summary fields and persisted control-point forecast/weather/risk
+details. The response has `forecastStatus: "SAVED_HISTORICAL_FORECAST"` so the UI
+can identify it as historical. Full road geometry and segment geometry are not
+stored, so this endpoint does not return them or redraw the old route.
+Unavailable weather remains `null`, never zero or placeholder data.
+
+### Delete a saved forecast
+
+`DELETE /api/route-history/{uuid}` returns `204 No Content` after deleting the
+record and its control points. Unknown UUIDs return `404`.
+
+### History errors
+
+| Status | Meaning |
+|---|---|
+| 400 | Invalid UUID, page, or size |
+| 404 | Saved forecast does not exist |
+| 500 | Persistence operation failed; no success header is returned |
+
+## PostgreSQL persistence
+
+The application targets the database `safe_route_navigator`. Set
+`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and
+`SPRING_DATASOURCE_PASSWORD` in the process environment. The default URL is
+`jdbc:postgresql://localhost:5432/safe_route_navigator`. Flyway runs versioned
+migrations; Hibernate uses `ddl-auto=validate` and never updates the schema.
+`spring.jpa.open-in-view` is disabled.
+
+The persisted history intentionally stores route endpoints and control points,
+not the complete route polyline or segment geometry.
 
 ## Test with Postman
 

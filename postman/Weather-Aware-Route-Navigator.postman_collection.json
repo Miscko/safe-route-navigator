@@ -72,6 +72,94 @@
       "response": []
     },
     {
+      "name": "Create route forecast and save history",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": {\"latitude\": 49.8397, \"longitude\": 24.0311},\n  \"destination\": {\"latitude\": 49.5535, \"longitude\": 25.5948},\n  \"departureTime\": \"{{departureTime}}\"\n}",
+          "options": {"raw": {"language": "json"}}
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/routes/forecast?saveHistory=true",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "routes", "forecast"],
+          "query": [{"key": "saveHistory", "value": "true"}]
+        },
+        "description": "Calculates a forecast and explicitly saves it to local route history."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const future = new Date(Date.now() + 60 * 60 * 1000);",
+              "pm.variables.set('departureTime', future.toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const historyId = pm.response.headers.get('X-Route-History-Id');",
+              "if (historyId) pm.collectionVariables.set('routeHistoryId', historyId);"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "List route history",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route-history?page=0&size=20",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "route-history"],
+          "query": [
+            {"key": "page", "value": "0"},
+            {"key": "size", "value": "20"}
+          ]
+        },
+        "description": "Lists saved local forecasts, newest first."
+      },
+      "response": []
+    },
+    {
+      "name": "Get route history detail",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route-history/{{routeHistoryId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "route-history", "{{routeHistoryId}}"]
+        },
+        "description": "Gets a saved historical forecast; old route geometry is not persisted."
+      },
+      "response": []
+    },
+    {
+      "name": "Delete route history",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route-history/{{routeHistoryId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "route-history", "{{routeHistoryId}}"]
+        },
+        "description": "Deletes the saved route and its control points."
+      },
+      "response": []
+    },
+    {
       "name": "Search Ternopil",
       "request": {
         "method": "GET",
@@ -114,6 +202,10 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:8080"
+    },
+    {
+      "key": "routeHistoryId",
+      "value": ""
     }
   ]
 }
