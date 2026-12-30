@@ -9,7 +9,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, options = {}) {
+async function request(path, options = {}, includeMetadata = false) {
   let response;
   try {
     response = await fetch(`${API_ROOT}${path}`, {
@@ -24,7 +24,7 @@ async function request(path, options = {}) {
   const contentType = response.headers.get("content-type") || "";
   const body = contentType.includes("json") ? await response.json().catch(() => null) : null;
   if (!response.ok) throw new ApiError(response.status, body);
-  return body;
+  return includeMetadata ? { body, headers: response.headers } : body;
 }
 
 export function searchPlaces(query, { limit = 5, language = "en", signal } = {}) {
@@ -32,10 +32,24 @@ export function searchPlaces(query, { limit = 5, language = "en", signal } = {})
   return request(`/geocoding/search?${params}`, { signal });
 }
 
-export function buildForecast({ start, destination, departureTime }) {
-  return request("/routes/forecast", {
+export function buildForecast({ start, destination, departureTime, saveHistory = false }) {
+  const query = saveHistory ? "?saveHistory=true" : "";
+  return request(`/routes/forecast${query}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ start, destination, departureTime })
-  });
+  }, true);
+}
+
+export function listRouteHistory({ page = 0, size = 20 } = {}) {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  return request(`/route-history?${params}`);
+}
+
+export function getRouteHistory(id) {
+  return request(`/route-history/${encodeURIComponent(id)}`);
+}
+
+export function deleteRouteHistory(id) {
+  return request(`/route-history/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

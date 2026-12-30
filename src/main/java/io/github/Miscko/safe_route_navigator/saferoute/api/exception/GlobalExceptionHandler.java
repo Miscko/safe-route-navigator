@@ -4,10 +4,12 @@ import io.github.Miscko.safe_route_navigator.saferoute.application.exception.Ext
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteForecastException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteLimitExceededException;
 import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteNotFoundException;
+import io.github.Miscko.safe_route_navigator.saferoute.application.exception.RouteHistoryNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -43,6 +45,18 @@ public class GlobalExceptionHandler {
     ProblemDetail handleRouteNotFound() {
         return problem(HttpStatus.NOT_FOUND, "Route not found",
                 "No route was found for the supplied coordinates.");
+    }
+
+    @ExceptionHandler(RouteHistoryNotFoundException.class)
+    ProblemDetail handleRouteHistoryNotFound() {
+        return problem(HttpStatus.NOT_FOUND, "Route history not found",
+                "The requested saved route was not found.");
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    ProblemDetail handlePersistenceFailure() {
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Route history operation failed",
+                "The persistence operation could not be completed.");
     }
 
     @ExceptionHandler({RouteLimitExceededException.class, RouteForecastException.class})

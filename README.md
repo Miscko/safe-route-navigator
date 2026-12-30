@@ -105,6 +105,108 @@ The OSM public tile service is used under its published usage policy. The UI
 does not prefetch or bulk-download tiles. Displayed risk levels are
 demonstrational forecasts, not safety guarantees.
 
+## PostgreSQL route history
+
+Forecasts are saved only when requested with
+`POST /api/routes/forecast?saveHistory=true`; otherwise route calculation stays
+non-persistent. The response body remains unchanged and the saved UUID is
+returned in `X-Route-History-Id`. The history page exposes summary/detail and
+delete endpoints. The frontend checkbox is unchecked by default, and saved
+forecasts are explicitly marked historical. Historical geometry is not
+reconstructed because the full road polyline is not stored.
+
+The history endpoints are for the local single-user MVP only. They are not
+authenticated and are not suitable for a public multi-user deployment.
+
+### Persistence concepts
+
+- **PostgreSQL** is the relational database storing durable route-history rows.
+- **JDBC** is the Java driver protocol/API used by the application to connect to
+  PostgreSQL; the PostgreSQL JDBC driver is supplied by the dependency.
+- **JPA** defines Java persistence mappings. **Hibernate** is the JPA
+  implementation that maps entities and performs SQL operations.
+- **Spring Data repositories** provide CRUD and paged query methods. The
+  application depends on a repository port; its JPA adapter implements that
+  port so domain models do not depend on JPA.
+- **Flyway** applies ordered SQL migrations (`db/migration/V1__...sql`). Hibernate
+  is configured with `ddl-auto=validate`: it checks mappings against the
+  migrated schema and does not create or update tables.
+- **`@Transactional`** wraps the save/delete unit of work. The route and all
+  control points commit together or roll back together. External ORS and weather
+  HTTP calls finish before the history save transaction starts.
+- **Entity lifecycle** means JPA-managed entities are loaded, changed and
+  persisted within a transaction. The REST API returns DTOs/domain values, never
+  those entities.
+- **Lazy/Eager loading** controls when relationships are fetched. The route's
+  `OneToMany` points and each point's `ManyToOne` route use `LAZY`; details use
+  an explicit entity graph to load points in one query. Summary pages do not
+  load points they do not need.
+- **N+1** occurs when one query for a page is followed by a separate query per
+  row to load its children. The list returns route summaries only; detail
+  retrieval fetches the point collection explicitly.
+- **PK/FK** are primary/foreign keys. UUID primary keys identify history rows;
+  the points' foreign key uses `ON DELETE CASCADE`. A unique `(route_id,
+  point_index)` constraint prevents duplicate point positions. Indexes support
+  newest-first history sorting.
+
+### Create the local database and configure IntelliJ IDEA
+
+1. Install PostgreSQL and ensure its local server is running. Connect to the
+   PostgreSQL administration database using `psql` or IntelliJ's **Database**
+   tool window.
+2. Create the empty application database, for example in `psql`:
+
+   ```sql
+   CREATE DATABASE safe_route_navigator;
+   ```
+
+3. Use your local PostgreSQL role, or create a dedicated login role and set its
+   password interactively with PostgreSQL's `\password` command. Do not put that
+   password in project files or source control.
+4. In IntelliJ IDEA, open **Run → Edit Configurations…**, select the Spring Boot
+   application configuration, and add these environment variables:
+   `SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/safe_route_navigator`,
+   `SPRING_DATASOURCE_USERNAME=<your PostgreSQL role>`, and
+   `SPRING_DATASOURCE_PASSWORD=<your local database password>`. Keep the run
+   configuration local and do not commit it. The same variables must be present
+   for Maven runs.
+5. Start `SafeRouteNavigatorApplication`. Flyway applies V1 on startup and
+   Hibernate validates the schema. Check the startup logs for a successful
+   application start; never print passwords or provider API keys.
+6. In IntelliJ's Database tool window, add a PostgreSQL data source using the
+   same local URL and credentials. Refresh the schema and inspect
+   `route_history`, `route_history_points`, their PK/FK constraints and the
+   `flyway_schema_history` migration record.
+7. Import the Postman collection, run **Create route weather forecast**, and
+   verify it does not save by default. Then run **Create route forecast and save
+   history**, inspect `X-Route-History-Id`, list/get the entry, and delete it.
+   The collection's requests use actual external integrations when run manually.
+
+### Persistence integration tests
+
+The normal test suite uses an in-memory H2 database only to boot unrelated
+Spring application-context tests; Flyway is disabled for that test setup. H2 is
+**not** used to validate PostgreSQL SQL or the migration. PostgreSQL migration,
+constraints, nullable weather, rollback and repository behavior are tested by
+`RouteHistoryPostgresIntegrationTest` with Testcontainers when Docker is
+available. Docker is unavailable in the current environment, so those container
+tests are skipped here.
+
+For a machine without Docker, create a separate, disposable PostgreSQL test
+database named `safe_route_navigator_test`, then set the datasource environment
+variables to that test database and run:
+
+```powershell
+$env:SPRING_DATASOURCE_URL = "jdbc:postgresql://localhost:5432/safe_route_navigator_test"
+$env:SPRING_DATASOURCE_USERNAME = "your-test-role"
+# Set SPRING_DATASOURCE_PASSWORD in the local shell/IDE environment; do not save it in project files.
+.\mvnw.cmd "-Droute.persistence.integration=true" "-Dtest=ExternalPostgresProfileTest" test
+```
+
+The `postgres-it` profile runs Flyway and `ddl-auto=validate` against that
+PostgreSQL test database. Never point integration tests at a working or
+production database.
+
 ## Локальне кешування Caffeine
 
 Caffeine — це швидкий thread-safe кеш у пам’яті одного екземпляра застосунку.
