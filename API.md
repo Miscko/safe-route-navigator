@@ -1,5 +1,11 @@
 # REST API
 
+## Health check
+
+`GET /actuator/health` returns the application health status for container
+orchestration. Only the health endpoint is exposed; health details and
+components are not returned. No credentials or configuration are exposed.
+
 ## Create a route weather forecast
 
 `POST /api/routes/forecast`
@@ -28,7 +34,7 @@ application service.
     "latitude": 49.5535,
     "longitude": 25.5948
   },
-  "departureTime": "2026-12-29T12:00:00+02:00"
+  "departureTime": "2027-01-15T12:00:00+02:00"
 }
 ```
 
@@ -41,8 +47,8 @@ application service.
 {
   "distanceMeters": 127988.0,
   "durationSeconds": 8450.0,
-  "departureTime": "2026-12-29T10:00:00Z",
-  "expectedArrivalTime": "2026-12-29T12:20:50Z",
+  "departureTime": "2027-01-15T10:00:00Z",
+  "expectedArrivalTime": "2027-01-15T12:20:50Z",
   "overallRisk": "UNKNOWN",
   "riskCounts": {
     "SAFE": 1,
@@ -64,8 +70,8 @@ application service.
       "longitude": 24.0311,
       "cumulativeDistanceMeters": 0.0,
       "cumulativeElapsedSeconds": 0.0,
-      "arrivalTime": "2026-12-29T10:00:00Z",
-      "forecastTime": "2026-12-29T10:00:00Z",
+      "arrivalTime": "2027-01-15T10:00:00Z",
+      "forecastTime": "2027-01-15T10:00:00Z",
       "weather": {
         "temperatureCelsius": 4.2,
         "precipitationMmPerHour": 0.0,
@@ -83,7 +89,7 @@ application service.
       "longitude": 25.5948,
       "cumulativeDistanceMeters": 127988.0,
       "cumulativeElapsedSeconds": 8450.0,
-      "arrivalTime": "2026-12-29T12:20:50Z",
+      "arrivalTime": "2027-01-15T12:20:50Z",
       "forecastTime": null,
       "weather": null,
       "riskLevel": "UNKNOWN",

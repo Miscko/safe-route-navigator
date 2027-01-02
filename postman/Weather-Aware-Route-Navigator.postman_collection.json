@@ -2,10 +2,24 @@
   "info": {
     "_postman_id": "44b722dd-68c9-4ad1-95c1-8c8a3146feae",
     "name": "Weather-Aware Route Navigator",
-    "description": "Manual REST API request for a route weather forecast. Requires the application and configured external providers to be running.",
+    "description": "Manual RouteWise REST API requests. Requires the application and configured external providers for forecast/geocoding requests.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
+    {
+      "name": "Application health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/actuator/health",
+          "host": ["{{baseUrl}}"],
+          "path": ["actuator", "health"]
+        },
+        "description": "Returns a minimal health status without component details."
+      },
+      "response": []
+    },
     {
       "name": "Create route weather forecast",
       "request": {
