@@ -1,242 +1,266 @@
-# Weather-Aware Route Navigator
+# RouteWise — Weather-Aware Route Navigator
 
-## Open-Meteo weather forecast
+RouteWise is a local, single-user MVP that combines road routing with
+weather-aware risk estimates. Enter a start and destination, choose a departure
+time, and review forecast conditions along the planned route.
 
-The weather adapter uses the free, non-commercial [Open-Meteo Forecast API](https://open-meteo.com/en/docs)
-at `https://api.open-meteo.com/v1/forecast`; no API key is required. Its dedicated
-`RestClient` has a 3-second connection timeout and a 10-second response timeout.
-Requests use hourly values in GMT/UTC and limit the response to the UTC date
-containing the selected forecast hour.
+> **Scope:** this portfolio project has no authentication or user isolation.
+> Do not expose it as a public multi-user service. Risk levels are estimates,
+> not driving advice or a guarantee of road safety.
 
-Arrival times are rounded up to the next UTC hour; an arrival exactly on an hour
-uses that hour. Temperature, wind, gusts and visibility are hourly forecast values
-used as an approximation for the arrival instant. Open-Meteo's `precipitation`
-is the preceding-hour total of rain, showers and snow, not rain alone;
-`snowfall` is the preceding-hour snowfall accumulation. Those accumulated values
-are not instantaneous precipitation rates. Missing individual values remain
-`null`; missing forecast hours and malformed or inconsistent responses produce
-an explicit provider error.
+## The problem
 
-Run the optional live smoke test manually:
+A point forecast does not describe the conditions a driver may meet along a
+long journey. RouteWise samples a driving route, estimates arrival time at each
+control point, requests weather for the corresponding forecast hour, and
+summarizes weather-related risk with its contributing reasons.
 
-```powershell
-.\mvnw.cmd "-Dtest=OpenMeteoSmokeTest" "-Dweather.smoke=true" test
+## Features
+
+- Driving route geometry from OpenRouteService (ORS).
+- Place suggestions from Photon geocoding.
+- Hourly weather from Open-Meteo at route control points.
+- Route sampling and weather risk scoring in a framework-independent domain.
+- Concurrent forecast retrieval using Java 21 Virtual Threads with a bounded
+  concurrency limit.
+- Local Caffeine caches for weather and geocoding responses.
+- Interactive Leaflet map with OpenStreetMap tiles and risk-colored route
+  segments.
+- Optional PostgreSQL route history; saving is opt-in and historical records
+  are clearly distinguished from current forecasts.
+- Flyway schema migrations and a responsive Ukrainian-language frontend.
+
+## Technology
+
+| Area | Technologies |
+|---|---|
+| Backend | Java 21, Spring Boot 4.2.1, Maven |
+| Architecture | Layered architecture: API, application, domain, infrastructure, configuration |
+| Routing / weather / geocoding | OpenRouteService, Open-Meteo, Photon |
+| Persistence | PostgreSQL, JDBC, Spring Data JPA, Hibernate, Flyway |
+| Cache | Caffeine |
+| Frontend | HTML5, CSS3, Vanilla JavaScript, Leaflet, OpenStreetMap |
+| Tests | JUnit 5, WireMock, Testcontainers, H2 for non-PostgreSQL context tests |
+| Automation | Docker, Docker Compose, GitHub Actions |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser: HTML, CSS, Vanilla JS, Leaflet"]
+    API["API: REST controllers, DTOs, validation"]
+    App["Application: use cases and ports"]
+    Domain["Domain: route, sampling, risk scoring"]
+    Cache["Caffeine decorators"]
+    ORS["OpenRouteService"]
+    Photon["Photon"]
+    Meteo["Open-Meteo"]
+    Persistence["JPA persistence adapter"]
+    DB[("PostgreSQL")]
+    Flyway["Flyway migrations"]
+
+    Browser -->|HTTP / JSON| API
+    API --> App
+    App --> Domain
+    App --> Cache
+    Cache --> ORS
+    Cache --> Photon
+    Cache --> Meteo
+    App --> Persistence
+    Persistence --> DB
+    Flyway --> DB
 ```
 
-Regular automated tests use mocked HTTP responses and do not access the internet.
+### Package layout
 
-## Route forecast orchestration
+All application packages are below
+`io.github.Miscko.safe_route_navigator.saferoute`:
 
-`RouteForecastService` is an application-layer use case. It requests a complete
-route through the `RouteProvider` port, uses that route's existing control points,
-calculates arrival instants from elapsed seconds, requests weather through the
-`WeatherProvider` port, and delegates scoring to the domain `RiskScoringEngine`.
-The original route, including its full geometry, is retained in the result.
-Individual weather-provider failures mark only the affected point `UNKNOWN`;
-segment risks are approximations derived from the assessments at their adjacent
-control points.
+| Package | Responsibility |
+|---|---|
+| `api` | REST controllers, request/response DTOs, validation and error mapping |
+| `application` | Use cases, repository/provider ports and application exceptions |
+| `domain` | Framework-independent models and route/risk business logic |
+| `infrastructure` | ORS, Photon, Open-Meteo, caching and JPA adapters |
+| `config` | Spring bean and provider configuration |
+| `src/main/resources/static` | Static browser application |
+| `src/main/resources/db/migration` | Versioned Flyway SQL migrations |
 
-Weather requests run on a Spring-managed Java 21 virtual-thread executor. The
-default per-application concurrency limit is four (`route.forecast.weather-concurrency`),
-and the maximum control points accepted per route is 100
-(`route.forecast.max-control-points`). Both settings can be overridden through
-Spring configuration. Results are returned in route order regardless of request
-completion order.
+### Database model
 
-Run the optional live end-to-end route/weather smoke test manually:
+Flyway's `V1__create_route_history.sql` creates:
 
-```powershell
-.\mvnw.cmd "-Dtest=RouteForecastSmokeTest" "-Droute.forecast.smoke=true" test
-```
+- `route_history`: route endpoints, creation/departure/arrival times, distance,
+  duration, overall risk and weather completeness.
+- `route_history_points`: ordered control points, arrival and forecast times,
+  nullable weather measurements, risk levels and risk reasons.
 
-The smoke test calls the configured OpenRouteService and Open-Meteo adapters;
-regular automated tests use mocks and do not access the internet.
+Control points reference their route with `ON DELETE CASCADE`. The schema uses
+UUID identifiers, timestamp-with-time-zone values, constraints, a unique
+`(route_id, point_index)` key and an index for newest-first history. Hibernate
+validates mappings; it does not create or update the schema.
 
-## REST API
+## External services and forecast limitations
 
-Start the application with `.\mvnw.cmd spring-boot:run`, then send a
-`POST http://localhost:8080/api/routes/forecast` request. The endpoint contract,
-error statuses, and a Postman collection are documented in [API.md](API.md) and
+- **OpenRouteService** supplies the road route and geometry.
+- **Photon** supplies ranked place suggestions. A user must explicitly select
+  a result; the application does not silently select the first suggestion.
+- **Open-Meteo** supplies hourly forecast values. The selected forecast hour is
+  rounded up to the next UTC hour, with an exact hour kept unchanged.
+- Weather values are forecast approximations at sampled points. Forecast
+  availability and accuracy depend on the upstream service and forecast horizon.
+- Segment risk is an approximation based on adjacent control-point assessments.
+- An unavailable weather result remains unknown; missing values are not replaced
+  with fabricated zeros.
+- Caffeine is an in-process cache. Its contents are not shared across instances.
+
+See [API.md](API.md) for request/response contracts, status codes and the
+Postman collection at
 [`postman/Weather-Aware-Route-Navigator.postman_collection.json`](postman/Weather-Aware-Route-Navigator.postman_collection.json).
-Requests use ISO-8601 `OffsetDateTime`; coordinates are validated before the
-application service is called.
 
-## Photon geocoding
+## Run with Docker Compose
 
-The application also provides `GET /api/geocoding/search?query=Львів&limit=5&lang=en`
-through HeiGIT's hosted Photon endpoint at `https://api.heigit.org/photon/v1`.
-It uses the existing `ORS_API_KEY` environment variable in the `Authorization`
-header; the key is not stored in application files. The endpoint returns ordered
-place suggestions for explicit user selection and does not choose a route
-endpoint automatically. Import the Postman collection to try Lviv, Ternopil,
-and invalid-query examples. See [API.md](API.md) for request details and status
-codes. The optional `PhotonSmokeTest` requires `-Dgeocoding.smoke=true` and is
-not part of regular automated runs.
+Prerequisites: Docker Engine with Docker Compose v2 and an OpenRouteService API
+key for live route/geocoding operations.
 
-## Frontend
+1. Copy the example environment file and edit the local copy:
 
-The Ukrainian, responsive Vanilla JavaScript interface is served by Spring Boot
-from `src/main/resources/static` at `http://localhost:8080/`. It uses Leaflet
-1.9.4 and OpenStreetMap tiles with visible attribution. The map uses the original
-route geometry and each backend-provided segment geometry; it does not calculate
-or approximate road geometry in the browser. Place selection uses the Photon
-geocoding REST endpoint, while route/weather data comes from
-`POST /api/routes/forecast`.
-
-### Start and manually verify
-
-1. Ensure `ORS_API_KEY` is configured in the environment for the Spring process.
-   The key is never used by the browser.
-2. From the project root, run `.\mvnw.cmd spring-boot:run`.
-3. Open `http://localhost:8080/` and search for **Львів** and **Тернопіль**.
-4. Choose a specific suggestion for both fields. Change a selected name and
-   verify that the previous coordinate selection is cleared.
-5. Set a future departure time and build the route. Inspect the summary, full
-   route line, colored risk segments and control-point markers.
-6. Open a control-point popup and confirm it shows arrival/forecast times,
-   weather values (or “Немає даних”), risk and translated reasons.
-7. Test a short geocoding query and a route whose provider fails; confirm that
-   the UI displays a safe Ukrainian error message. Search and build a second
-   route to confirm old map layers are removed.
-8. Use browser responsive mode or a phone-sized viewport to verify the vertical
-   mobile layout, form, map, summary and waypoint list.
-
-The OSM public tile service is used under its published usage policy. The UI
-does not prefetch or bulk-download tiles. Displayed risk levels are
-demonstrational forecasts, not safety guarantees.
-
-## PostgreSQL route history
-
-Forecasts are saved only when requested with
-`POST /api/routes/forecast?saveHistory=true`; otherwise route calculation stays
-non-persistent. The response body remains unchanged and the saved UUID is
-returned in `X-Route-History-Id`. The history page exposes summary/detail and
-delete endpoints. The frontend checkbox is unchecked by default, and saved
-forecasts are explicitly marked historical. Historical geometry is not
-reconstructed because the full road polyline is not stored.
-
-The history endpoints are for the local single-user MVP only. They are not
-authenticated and are not suitable for a public multi-user deployment.
-
-### Persistence concepts
-
-- **PostgreSQL** is the relational database storing durable route-history rows.
-- **JDBC** is the Java driver protocol/API used by the application to connect to
-  PostgreSQL; the PostgreSQL JDBC driver is supplied by the dependency.
-- **JPA** defines Java persistence mappings. **Hibernate** is the JPA
-  implementation that maps entities and performs SQL operations.
-- **Spring Data repositories** provide CRUD and paged query methods. The
-  application depends on a repository port; its JPA adapter implements that
-  port so domain models do not depend on JPA.
-- **Flyway** applies ordered SQL migrations (`db/migration/V1__...sql`). Hibernate
-  is configured with `ddl-auto=validate`: it checks mappings against the
-  migrated schema and does not create or update tables.
-- **`@Transactional`** wraps the save/delete unit of work. The route and all
-  control points commit together or roll back together. External ORS and weather
-  HTTP calls finish before the history save transaction starts.
-- **Entity lifecycle** means JPA-managed entities are loaded, changed and
-  persisted within a transaction. The REST API returns DTOs/domain values, never
-  those entities.
-- **Lazy/Eager loading** controls when relationships are fetched. The route's
-  `OneToMany` points and each point's `ManyToOne` route use `LAZY`; details use
-  an explicit entity graph to load points in one query. Summary pages do not
-  load points they do not need.
-- **N+1** occurs when one query for a page is followed by a separate query per
-  row to load its children. The list returns route summaries only; detail
-  retrieval fetches the point collection explicitly.
-- **PK/FK** are primary/foreign keys. UUID primary keys identify history rows;
-  the points' foreign key uses `ON DELETE CASCADE`. A unique `(route_id,
-  point_index)` constraint prevents duplicate point positions. Indexes support
-  newest-first history sorting.
-
-### Create the local database and configure IntelliJ IDEA
-
-1. Install PostgreSQL and ensure its local server is running. Connect to the
-   PostgreSQL administration database using `psql` or IntelliJ's **Database**
-   tool window.
-2. Create the empty application database, for example in `psql`:
-
-   ```sql
-   CREATE DATABASE safe_route_navigator;
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
    ```
 
-3. Use your local PostgreSQL role, or create a dedicated login role and set its
-   password interactively with PostgreSQL's `\password` command. Do not put that
-   password in project files or source control.
-4. In IntelliJ IDEA, open **Run → Edit Configurations…**, select the Spring Boot
-   application configuration, and add these environment variables:
-   `SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/safe_route_navigator`,
-   `SPRING_DATASOURCE_USERNAME=<your PostgreSQL role>`, and
-   `SPRING_DATASOURCE_PASSWORD=<your local database password>`. Keep the run
-   configuration local and do not commit it. The same variables must be present
-   for Maven runs.
-5. Start `SafeRouteNavigatorApplication`. Flyway applies V1 on startup and
-   Hibernate validates the schema. Check the startup logs for a successful
-   application start; never print passwords or provider API keys.
-6. In IntelliJ's Database tool window, add a PostgreSQL data source using the
-   same local URL and credentials. Refresh the schema and inspect
-   `route_history`, `route_history_points`, their PK/FK constraints and the
-   `flyway_schema_history` migration record.
-7. Import the Postman collection, run **Create route weather forecast**, and
-   verify it does not save by default. Then run **Create route forecast and save
-   history**, inspect `X-Route-History-Id`, list/get the entry, and delete it.
-   The collection's requests use actual external integrations when run manually.
+   Set `ORS_API_KEY` and a private `POSTGRES_PASSWORD`. The sample intentionally
+   contains no credentials. `.env` is ignored by Git and excluded from Docker
+   build context. Never commit or share it.
 
-### Persistence integration tests
+2. Build and start the application and its PostgreSQL 18 database:
 
-The normal test suite uses an in-memory H2 database only to boot unrelated
-Spring application-context tests; Flyway is disabled for that test setup. H2 is
-**not** used to validate PostgreSQL SQL or the migration. PostgreSQL migration,
-constraints, nullable weather, rollback and repository behavior are tested by
-`RouteHistoryPostgresIntegrationTest` with Testcontainers when Docker is
-available. Docker is unavailable in the current environment, so those container
-tests are skipped here.
+   ```powershell
+   docker compose up --build -d
+   docker compose ps
+   ```
 
-For a machine without Docker, create a separate, disposable PostgreSQL test
-database named `safe_route_navigator_test`, then set the datasource environment
-variables to that test database and run:
+   Compose waits until PostgreSQL passes `pg_isready` before starting the
+   application. Flyway applies pending migrations at application startup.
+   PostgreSQL is not published to a host port; the app is available only on
+   `127.0.0.1:8080`.
 
-```powershell
-$env:SPRING_DATASOURCE_URL = "jdbc:postgresql://localhost:5432/safe_route_navigator_test"
-$env:SPRING_DATASOURCE_USERNAME = "your-test-role"
-# Set SPRING_DATASOURCE_PASSWORD in the local shell/IDE environment; do not save it in project files.
-.\mvnw.cmd "-Droute.persistence.integration=true" "-Dtest=ExternalPostgresProfileTest" test
+3. Check health and open the UI:
+
+   ```powershell
+   Invoke-RestMethod http://localhost:8080/actuator/health
+   Start-Process http://localhost:8080/
+   ```
+
+4. Stop containers without deleting the persistent database volume:
+
+   ```powershell
+   docker compose down
+   ```
+
+The named `postgres_data` volume preserves database data across container
+recreation. Do not use `docker compose down -v` unless you explicitly intend to
+delete that data.
+
+## Run locally without Docker
+
+Prerequisites: JDK 21, PostgreSQL and the Maven Wrapper. Create an empty
+`safe_route_navigator` database and a local PostgreSQL role. Set these variables
+in the terminal or IntelliJ run configuration without putting credentials in
+project files:
+
+```text
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/safe_route_navigator
+SPRING_DATASOURCE_USERNAME=<your-local-role>
+SPRING_DATASOURCE_PASSWORD=<your-local-password>
+ORS_API_KEY=<your-provider-key>
 ```
 
-The `postgres-it` profile runs Flyway and `ddl-auto=validate` against that
-PostgreSQL test database. Never point integration tests at a working or
-production database.
+Start the application from the repository root:
 
-## Локальне кешування Caffeine
+```powershell
+.\mvnw.cmd spring-boot:run
+```
 
-Caffeine — це швидкий thread-safe кеш у пам’яті одного екземпляра застосунку.
-`Cache HIT` означає, що потрібне значення вже знайдено в кеші; `Cache MISS` —
-що для нього виконується завантаження з відповідного провайдера. TTL (time to
-live) визначає строк життя запису від моменту запису: погодний прогноз зберігається
-10 хвилин, а непорожній результат геокодування — 24 години. `expireAfterWrite`
-не продовжує строк життя при читанні. Коли розмір досягає ліміту, eviction
-видаляє записи за внутрішньою політикою Caffeine; ліміти за замовчуванням — 10 000
-погодних записів і 5 000 пошукових результатів.
+Then open `http://localhost:8080/`. Flyway applies database migrations during
+startup. The key is used by server-side integrations; it is not included in
+browser JavaScript.
 
-`CachedWeatherProvider` і `CachedGeocodingProvider` — декоратори портів:
-вони обгортають наявні HTTP-адаптери та додають кешування, не змінюючи
-application- чи domain-контракти й не створюючи додаткових HTTP-клієнтів.
-Погодні ключі містять точні координати та годину, округлену вгору тим самим
-методом, що використовується Open-Meteo. Неповні знімки погоди, порожні
-результати геокодування та помилки провайдерів не кешуються. Для геокодування
-ключ враховує нормалізований текст, limit і мову.
+## API overview
 
-Локальний кеш достатній для поточного MVP: він не додає сервіс для розгортання,
-мережеву затримку чи окрему інфраструктуру. Його вміст не спільний між
-екземплярами застосунку; розподілений Redis-кеш можна розглядати, якщо з’явиться
-потреба в кластеризації. Virtual Threads і надалі виконують погодні HTTP-запити:
-після першого завантаження конкурентні запити з тим самим ключем об’єднуються
-атомарним завантаженням Caffeine, а подальші запити читають кеш без HTTP-виклику.
-Кеш не змінює наявний Semaphore-ліміт конкурентних погодних запитів.
+Base URL: `http://localhost:8080`
 
-Параметри можна змінювати в `application.properties` або через environment/
-command-line overrides: `route.cache.enabled`, `route.cache.weather.ttl`,
-`route.cache.weather.maximum-size`, `route.cache.geocoding.ttl` і
-`route.cache.geocoding.maximum-size`. `CacheStatistics.snapshot()` надає лише
-hitCount, missCount та evictionCount окремо для погоди й геокодування; ключі,
-координати, адреси та API-ключі в статистику не потрапляють.
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/actuator/health` | Minimal application health status |
+| `GET` | `/api/geocoding/search?query=Львів&limit=5&lang=en` | Place suggestions |
+| `POST` | `/api/routes/forecast` | Create a route forecast |
+| `POST` | `/api/routes/forecast?saveHistory=true` | Forecast and optionally persist it |
+| `GET` | `/api/route-history?page=0&size=20` | List saved forecasts, newest first |
+| `GET` | `/api/route-history/{id}` | Read saved historical forecast details |
+| `DELETE` | `/api/route-history/{id}` | Delete a saved forecast |
+
+Saving history is disabled by default. A successful opted-in forecast returns
+the saved UUID in `X-Route-History-Id` without changing the JSON response body.
+The history endpoints are unauthenticated and intended only for this local
+single-user MVP.
+
+### Example: route forecast
+
+```powershell
+curl.exe -X POST "http://localhost:8080/api/routes/forecast" `
+  -H "Content-Type: application/json" `
+  -d '{ "start": { "latitude": 49.8397, "longitude": 24.0311 }, "destination": { "latitude": 49.5535, "longitude": 25.5948 }, "departureTime": "2027-01-15T10:00:00+02:00" }'
+```
+
+Choose a future departure time when sending a request. The API accepts
+ISO-8601 timestamps with an explicit UTC offset.
+
+### Example: geocoding and route history
+
+```text
+GET    http://localhost:8080/api/geocoding/search?query=Львів&limit=5&lang=en
+GET    http://localhost:8080/api/route-history?page=0&size=20
+GET    http://localhost:8080/api/route-history/{id}
+DELETE http://localhost:8080/api/route-history/{id}
+```
+
+See [API.md](API.md) for complete payloads, response examples and error
+semantics. Import the Postman collection to exercise the API manually.
+
+## Tests
+
+Run the full Maven verification suite:
+
+```powershell
+.\mvnw.cmd --batch-mode clean verify
+```
+
+Unit and adapter tests use JUnit and mocks/WireMock; automated tests do not call
+live ORS, Open-Meteo or Photon services. PostgreSQL migration, persistence,
+rollback and constraint tests use Testcontainers with PostgreSQL 18 and require
+a working Docker engine. GitHub Actions runs these tests on a Docker-enabled
+runner and fails if the PostgreSQL integration tests are missing or skipped.
+
+Some optional live-provider smoke tests are disabled by default. They must be
+explicitly enabled and may use external API quota.
+
+## GitHub Actions
+
+`.github/workflows/ci.yml` runs for pushes and pull requests targeting `main`.
+It checks out the source, configures Temurin Java 21 with Maven dependency
+caching, runs `./mvnw clean verify`, verifies PostgreSQL Testcontainers tests
+executed, and builds the Docker image without publishing it. Workflow
+permissions are limited to `contents: read`.
+
+## Screenshots
+
+Add genuine screenshots captured from a running application here; no sample or
+generated screenshots are included:
+
+```text
+docs/images/routewise-dashboard.png
+docs/images/routewise-forecast-map.png
+docs/images/routewise-history.png
+```

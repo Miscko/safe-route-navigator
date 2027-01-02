@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify and build container
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run Maven verification (including PostgreSQL Testcontainers)
+        run: ./mvnw --batch-mode --no-transfer-progress clean verify
+
+      - name: Require PostgreSQL integration tests to execute
+        run: |
+          python - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          report = pathlib.Path(
+              "target/surefire-reports/"
+              "TEST-io.github.Miscko.safe_route_navigator.saferoute."
+              "infrastructure.persistence.RouteHistoryPostgresIntegrationTest.xml"
+          )
+          if not report.is_file():
+              raise SystemExit("PostgreSQL Testcontainers report was not created")
+          suite = ET.parse(report).getroot()
+          tests = int(suite.attrib.get("tests", "0"))
+          skipped = int(suite.attrib.get("skipped", "0"))
+          failures = int(suite.attrib.get("failures", "0"))
+          errors = int(suite.attrib.get("errors", "0"))
+          if tests < 2 or skipped or failures or errors:
+              raise SystemExit(
+                  f"PostgreSQL integration tests did not all execute successfully: "
+                  f"tests={tests}, skipped={skipped}, failures={failures}, errors={errors}"
+              )
+          print(f"PostgreSQL Testcontainers tests passed: {tests}")
+          PY
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build application image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: routewise:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

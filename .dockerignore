@@ -1,0 +1,13 @@
+.git
+.github
+.idea
+.vscode
+target
+build
+.env
+.env.*
+!.env.example
+*.iml
+*.ipr
+*.iws
+*.log
